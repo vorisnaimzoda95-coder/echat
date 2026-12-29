@@ -494,14 +494,15 @@ async function servePhoto(req, res, url) {
 
 // ---------- Саҳифаҳо ----------
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
-const STATIC = new Set(['index.html', 'welcome.html', 'style.css', 'app.js', 'brand.js', 'qr.js', 'welcome.js', 'icon.svg', 'logo.svg']);
+const STATIC = new Set(['index.html', 'welcome.html', 'style.css', 'app.js', 'cloud.js', 'brand.js', 'qr.js', 'welcome.js', 'icon.svg', 'logo.svg']);
 
-const NET_INDEX = net.ON && fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace('<html ', '<html data-net ');
+// Файл худаш барои GitHub Pages аст (data-cloud). Ин сервер онро ба реҷаи худ мегузаронад
+const INDEX = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace(' data-cloud', net.ON ? ' data-net' : '');
 
 function serveStatic(req, res, name) {
   if (!STATIC.has(name)) throw new HttpError(404, 'Ёфт нашуд');
   res.writeHead(200, { 'Content-Type': `${TYPES[path.extname(name)]}; charset=utf-8`, 'Cache-Control': 'no-cache' });
-  if (net.ON && name === 'index.html') return res.end(NET_INDEX); // <html data-net>: саҳифа медонад, ки дар интернет аст
+  if (name === 'index.html') return res.end(INDEX);
   pipeline(fs.createReadStream(path.join(PUBLIC, name)), res, () => {});
 }
 
