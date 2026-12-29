@@ -1,0 +1,5 @@
+# Профилҳо, паёмҳо, файлҳо ва калиди HTTPS: ҳеҷ гоҳ ба GitHub намераванд
+data/
+node_modules/
+*.log
+.claude/

@@ -1,0 +1,13 @@
+{
+  "name": "echat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Чат, овоз, видео ва занг: дар як Wi-Fi бе интернет ё дар хостинг",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
