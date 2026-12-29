@@ -122,6 +122,21 @@ export async function call(path, body) {
     case 'typing': return rpc('typing', { target: body.to });
     case 'signal': return rpc('signal', { target: body.to, data: body.data });
     case 'photo/remove': return setPhoto(null);
+    case 'stories': {
+      const { stories, expired } = await rpc('stories');
+      for (const id of expired) call('story/delete', { id }).catch(() => {}); // мӯҳлаташ гузашт: ҷойро холӣ мекунем
+      return stories;
+    }
+    case 'story/text': return rpc('story', { sid: '', skind: 'text', words: body.text, tone: body.color });
+    case 'story/view': return rpc('story_view', { sid: body.id });
+    case 'story/like': return rpc('story_like', { sid: body.id, liked: body.liked });
+    case 'story/comment': return rpc('story_comment', { sid: body.id, words: body.text });
+    case 'story/uncomment': return rpc('story_uncomment', { cid: body.id });
+    case 'story/delete': {
+      const { file } = await rpc('story_delete', { sid: body.id });
+      if (file) await drop('files', file);
+      return {};
+    }
     default: throw fail(404, 'Ёфт нашуд');
   }
 }
@@ -191,7 +206,8 @@ export function upload(blob, meta, to, onProgress) {
     });
     if (stopped) return drop('files', path);
     try {
-      await rpc('send_file', { target: to, file_id: id, kind: meta.kind, name: meta.name, duration: meta.duration ?? null, peaks: meta.peaks ?? null });
+      if (meta.story) await rpc('story', { sid: id, skind: meta.kind, words: meta.text, tone: 0 });
+      else await rpc('send_file', { target: to, file_id: id, kind: meta.kind, name: meta.name, duration: meta.duration ?? null, peaks: meta.peaks ?? null });
     } catch (e) { await drop('files', path); throw e; }
   })();
   return { done, abort() { stopped = true; x.abort(); } };

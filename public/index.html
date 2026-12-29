@@ -30,6 +30,8 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.500" y="8.500" width="11.500" height="11.500" rx="2.500"/><path d="M15.500 8.500V6A2 2 0 0 0 13.500 4H6a2 2 0 0 0-2 2v7.500a2 2 0 0 0 2 2h2.500"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20S3.500 15 3.500 9.200A4.700 4.700 0 0 1 12 6.500a4.700 4.700 0 0 1 8.500 2.700C20.500 15 12 20 12 20z"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
   <symbol id="i-off" viewBox="0 0 24 24"><path d="M4 4l16 16"/></symbol>
 </svg>
 
@@ -59,6 +61,7 @@
       <svg class="logo" role="img" aria-label="echat"><use href="logo.svg#full"/></svg>
       <button class="btn primary" id="addBtn"><svg><use href="#i-plus"/></svg>Илова</button>
     </header>
+    <div class="stories cloud" id="stories" role="group" aria-label="Сторис"></div>
     <nav id="list" aria-label="Суҳбатҳо"></nav>
     <button class="me" id="meBtn" aria-label="Профили ман">
       <span class="ava" id="myAva"></span>
@@ -67,7 +70,7 @@
   </aside>
 
   <section class="blank net" id="blank">
-    <svg class="mark"><use href="logo.svg#mark"/></svg>
+    <div class="blank-art" id="blankArt"></div>
     <h2>Бо кӣ гап мезанед?</h2>
     <p>Аз рӯйхат интихоб кунед ё одами навро бо ном, силка ё QR-код илова кунед.</p>
     <button class="btn primary" id="blankAdd">Илова кардани одам</button>
@@ -127,6 +130,7 @@
       <button class="btn soft" id="personCall"><svg><use href="#i-phone"/></svg>Занг</button>
       <button class="btn soft" id="personVideo"><svg><use href="#i-video"/></svg>Видео</button>
     </div>
+    <button class="btn soft wide" id="personStory">Сторисро дидан</button>
     <button class="btn soft wide" id="personCopy"></button>
     <button class="btn soft wide" id="personAdd"></button>
     <button class="btn text wide net" id="personBlock"></button>
@@ -159,6 +163,47 @@
       <div id="mineBody"></div>
     </div>
   </div>
+</dialog>
+
+<dialog id="story" aria-label="Сторис">
+  <div class="story-frame">
+    <div class="story-top">
+      <div class="story-bars" id="storyBars" aria-hidden="true"></div>
+      <button class="story-who" id="storyWho"><span class="ava small" id="storyAva"></span><span class="row-main"><b id="storyName"></b><span id="storyTime"></span></span></button>
+      <button class="ic" id="storySound" aria-pressed="false" hidden><svg><use href="#i-sound"/><use class="slash" href="#i-off"/></svg></button>
+      <button class="ic" id="storyDel" aria-label="Нест кардани сторис" hidden><svg><use href="#i-trash"/></svg></button>
+      <button class="ic" id="storyClose" aria-label="Пӯшидан"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <div class="story-stage" id="storyStage"></div>
+    <div class="story-zones" id="storyZones"><button id="storyPrev" aria-label="Сториси пештара"></button><button id="storyNext" aria-label="Сториси навбатӣ"></button></div>
+    <section class="story-panel" id="storyPanel" aria-labelledby="storyPanelT" hidden>
+      <header><h2 id="storyPanelT"></h2><button class="ic" id="storyPanelClose" aria-label="Пӯшидан"><svg><use href="#i-close"/></svg></button></header>
+      <div id="storyPeople" aria-live="polite"></div>
+    </section>
+    <div class="story-bar">
+      <form id="storyForm"><input id="storyText" maxlength="500" placeholder="Коммент нависед" aria-label="Коммент" autocomplete="off" enterkeyhint="send"><button class="ic" aria-label="Фиристодани коммент"><svg><use href="#i-send"/></svg></button></form>
+      <button class="count" id="storyTalk"><svg><use href="#i-chat"/></svg><span></span></button>
+      <button class="count like" id="storyLike"><svg><use href="#i-heart"/></svg><span></span></button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="newStory" class="sheet" aria-labelledby="newStoryT">
+  <form id="draftForm">
+    <header><h2 id="newStoryT">Сториси нав</h2><button type="button" class="ic" id="draftClose" aria-label="Пӯшидан"><svg><use href="#i-close"/></svg></button></header>
+    <div class="tabs"><button type="button" id="kindText" aria-pressed="true">Матн</button><button type="button" id="kindMedia" aria-pressed="false">Сурат ё видео</button></div>
+    <div class="draft" id="draftBox">
+      <textarea id="draftText" class="words-in xl" maxlength="300" rows="1" placeholder="Чӣ гап?" aria-label="Матни сторис"></textarea>
+      <div id="draftMedia"></div>
+      <button type="button" class="btn soft" id="draftPick"><svg><use href="#i-image"/></svg><span></span></button>
+    </div>
+    <div class="dots" id="draftDots" role="group" aria-label="Ранги сторис"></div>
+    <div class="field" id="draftCap" hidden><label for="draftWords">Навиштаи зери сурат</label><input id="draftWords" maxlength="200" autocomplete="off"></div>
+    <input type="file" id="draftFile" accept="image/*,video/*" hidden>
+    <p class="err" id="draftErr" role="alert"></p>
+    <button class="btn primary wide" id="draftGo">Сторисро гузоштан</button>
+    <p class="hint">24 соат меистад. Онро одамоне мебинанд, ки шумо илова кардаед ё ба онҳо навиштаед.</p>
+  </form>
 </dialog>
 
 <dialog id="viewer" aria-label="Сурат">

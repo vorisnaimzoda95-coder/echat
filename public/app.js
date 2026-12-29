@@ -1,6 +1,7 @@
 import { COLORS, colorOf, scene } from './brand.js';
 import { qrSvg } from './qr.js';
 import * as cloud from './cloud.js';
+import { createStories } from './stories.js';
 
 const $ = (id) => document.getElementById(id);
 function el(tag, props = {}, ...kids) {
@@ -76,6 +77,8 @@ function connect() {
     const changed = d.messages.length !== messages.length || d.messages.at(-1)?.id !== messages.at(-1)?.id;
     messages = d.messages;
     drawMe();
+    stories?.draw();
+    stories?.load();
     if (current && current !== ALL && !users.has(current)) { current = null; $('app').classList.remove('open'); }
     if (!current && !narrow.matches && !NET) current = ALL;
     if (current && (changed || !$('feed').childElementCount)) openTalk(current, false);
@@ -94,8 +97,11 @@ function connect() {
     drawList();
     drawTop();
   });
-  on('blocked', (ids) => { blocked = new Set(ids); drawList(); });
-  on('added', ({ from }) => { if (!contacts.has(from)) toast(`${nameOf(from)} шуморо илова кард`); });
+  on('blocked', (ids) => { blocked = new Set(ids); drawList(); stories?.load(); });
+  on('added', ({ from }) => { if (!contacts.has(from)) toast(`${nameOf(from)} шуморо илова кард`); stories?.load(); });
+  on('story', (s) => stories?.put(s));
+  on('story_gone', ({ id }) => stories?.gone(id));
+  on('story_news', (n) => stories?.news(n));
   on('user', (u) => {
     users.set(u.id, u);
     if (u.id === me.id) { me = u; drawMe(); }
@@ -103,13 +109,15 @@ function connect() {
     drawFound();
     drawList();
     drawTop();
+    stories?.draw();
     if (!u.online && callNow?.peer === u.id && callNow.state !== 'live') endCall('Пайваст канда шуд', false);
   });
   on('message', (m) => {
     if (messages.some((x) => x.id === m.id)) return;
+    if (m.from !== me.id && !messages.some((x) => x.from === m.from)) stories?.load(); // навишт, пас сторисаш ба ман кушода шуд
     messages.push(m);
     typing.delete(convOf(m) + m.from);
-    if (convOf(m) === current) appendMessage(m);
+    if (convOf(m) === current) { appendMessage(m); $('feed').lastElementChild?.classList.add('fresh'); }
     if (m.from !== me.id) {
       if (convOf(m) === current && !document.hidden && $('talk').offsetParent) markRead(); else beep();
     }
@@ -215,7 +223,7 @@ function drawList() {
     if (m.from !== me.id && m.at > lastRead(c)) unread.set(c, (unread.get(c) || 0) + 1);
   }
   const people = [...users.values()]
-    .filter((u) => u.id !== me.id && (!blocked.has(u.id) || u.id === current) && ((u.online && !u.hit) || contacts.has(u.id) || last.has(u.id) || u.id === current))
+    .filter((u) => u.id !== me.id && (!blocked.has(u.id) || u.id === current) && ((u.online && !u.hit) || (NET && !u.hit) || contacts.has(u.id) || last.has(u.id) || u.id === current))
     .sort((a, b) => b.online - a.online || (last.get(b.id)?.at || 0) - (last.get(a.id)?.at || 0) || a.name.localeCompare(b.name));
   const row = (id, name, online) => {
     const n = unread.get(id), m = last.get(id);
@@ -232,8 +240,15 @@ function drawList() {
   const known = people.filter((u) => contacts.has(u.id) || last.has(u.id));
   const near = people.filter((u) => !known.includes(u));
   const rows = (list) => list.map((u) => row(u.id, u.name, u.online));
+  // Маро илова карданд: бо як пахш ӯро ҳам илова мекунам, то сторисҳои ҳамдигарро бинем
+  const askRow = (u) => {
+    const r = row(u.id, u.name, u.online);
+    r.querySelector('.row-main span').textContent = 'Шуморо илова кард';
+    r.querySelector('.row-side').remove();
+    return el('div', { className: 'ask' }, r, el('button', { className: 'btn primary', 'aria-label': `${u.name}: илова кардан`, onclick: () => setContact(u.id, true) }, 'Илова'));
+  };
   $('list').replaceChildren(...(NET ? [] : [row(ALL, 'Чати умумӣ', false)]), ...rows(known));
-  if (near.length) $('list').append(el('h3', {}, NET ? 'Одамони нав' : 'Дигарон дар ин Wi‑Fi'), ...rows(near));
+  if (near.length) $('list').append(el('h3', {}, NET ? 'Одамони нав' : 'Дигарон дар ин Wi‑Fi'), ...(NET ? near.map(askRow) : rows(near)));
   if (!people.length) $('list').append(el('p', { className: 'alone' }, NET ? 'Ҳоло касе нест. «Илова»-ро пахш кунед: одамро бо ном ёбед ё силкаи худро ба дӯстатон фиристед.' : 'Ҳоло каси дигар нест. «Илова»-ро пахш кунед ва QR-коди худро ба дӯстатон нишон диҳед.'));
   const total = [...unread.values()].reduce((a, b) => a + b, 0);
   document.title = total ? `(${total}) echat` : 'echat';
@@ -242,6 +257,7 @@ function drawTop() {
   if (!current) return;
   const all = current === ALL, u = users.get(current);
   fillAva($('topAva'), current, all ? '' : u.name, !all && u.online);
+  $('talk').style.setProperty('--c', all ? '#c9c9c9' : colorOf(u));
   $('topName').textContent = all ? 'Чати умумӣ' : u.name;
   const who = [...typing.values()].filter((t) => t.conv === current).map((t) => nameOf(t.from));
   const online = [...users.values()].filter((x) => x.online).length;
@@ -771,6 +787,8 @@ addEventListener('pagehide', () => {
 async function setContact(id, add) {
   try {
     contacts = new Set((await call('contacts', { id, add })).contacts);
+    if (NET && !add && !inConv(id).length) users.set(id, { ...users.get(id), hit: true }); // худам гирифтам: дигар дар рӯйхат нишон намедиҳем
+    stories?.load();
     drawList();
     drawFound();
     return true;
@@ -1114,6 +1132,8 @@ function openPerson(id) {
     const has = contacts.has(id);
     $('personAdd').replaceChildren(icon(has ? 'close' : 'plus'), has ? 'Аз рӯйхати ман гирифтан' : 'Ба рӯйхати ман илова кардан');
   };
+  $('personStory').hidden = !stories?.has(id) || blocked.has(id);
+  $('personStory').onclick = () => { d.close(); stories.open(id); };
   copyButton($('personCopy'), id);
   $('personAdd').hidden = $('personBlock').hidden = id === me.id;
   if (NET && id !== me.id) {
@@ -1125,6 +1145,7 @@ function openPerson(id) {
       if (!no && !confirm(`${u.name}-ро манъ мекунед? Ӯ ба шумо навишта ва занг зада наметавонад.`)) return;
       try { blocked = new Set((await call('block', { id, block: !no })).blocked); } catch (e) { return toast(e.message); }
       if (!no) contacts.delete(id);
+      if (!no && !inConv(id).length) users.set(id, { ...users.get(id), hit: true });
       if (!no && current === id) $('back').click();
       drawList();
       openPerson(id);
@@ -1136,7 +1157,11 @@ function openPerson(id) {
 }
 $('openWho').onclick = () => openPerson(current);
 $('personClose').onclick = () => $('person').close();
-for (const id of ['mine', 'person', 'add']) $(id).addEventListener('click', (e) => { if (e.target === $(id)) $(id).close(); });
+for (const id of ['mine', 'person', 'add', 'newStory']) $(id).addEventListener('click', (e) => { if (e.target === $(id)) $(id).close(); });
+
+// ---------- Сторис (дар сайти GitHub Pages) ----------
+const stories = CLOUD ? createStories({ $, el, icon, toast, call, ava, fillAva, fileUrl, remember, openPerson, get me() { return me; }, get users() { return users; }, get maxFile() { return maxFile; } }) : null;
+if (NET) $('blankArt').innerHTML = scene();
 
 // ---------- Даромад ----------
 function showDoor() {

@@ -12,7 +12,7 @@ export const COLORS = [
 export const colorOf = (u) => COLORS[u?.color]?.hex || '#c9c9c9';
 
 // Ҳубобчаи логотип: доира бо думчаи поёни чап
-const BUBBLE = 'M57 169.2A35.4 35.4 0 1 0 36.9 151.6L39 155.5L34.1 171.9L51.5 167.2Z';
+export const BUBBLE = 'M57 169.2A35.4 35.4 0 1 0 36.9 151.6L39 155.5L34.1 171.9L51.5 167.2Z';
 
 const wave = [14, 34, 58, 40, 70, 48, 26, 52, 30, 14]
   .map((h, i) => `<path d="M${-63 + i * 14} ${-h / 2}v${h}"/>`).join('');
