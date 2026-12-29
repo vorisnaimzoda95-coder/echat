@@ -494,7 +494,7 @@ async function servePhoto(req, res, url) {
 
 // ---------- Саҳифаҳо ----------
 const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
-const STATIC = new Set(['index.html', 'welcome.html', 'style.css', 'app.js', 'cloud.js', 'brand.js', 'qr.js', 'welcome.js', 'icon.svg', 'logo.svg']);
+const STATIC = new Set(['index.html', 'welcome.html', 'style.css', 'app.js', 'cloud.js', 'stories.js', 'brand.js', 'qr.js', 'welcome.js', 'icon.svg', 'logo.svg']);
 
 // Файл худаш барои GitHub Pages аст (data-cloud). Ин сервер онро ба реҷаи худ мегузаронад
 const INDEX = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace(' data-cloud', net.ON ? ' data-net' : '');

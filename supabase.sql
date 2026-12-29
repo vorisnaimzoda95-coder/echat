@@ -38,6 +38,31 @@ create table if not exists echat.messages (
 );
 create index if not exists messages_sender on echat.messages (sender, at desc);
 create index if not exists messages_target on echat.messages (target, at desc);
+-- Сторис: 24 соат. Файлаш мисли файли паём дар Storage аст (папка = id-и муаллиф, ном = id-и сторис)
+create table if not exists echat.stories (
+  id text primary key,
+  author text not null references echat.people on delete cascade,
+  kind text not null check (kind in ('image', 'video', 'text')),
+  body text not null default '',
+  color int not null default 0,
+  at bigint not null
+);
+create index if not exists stories_author on echat.stories (author, at);
+create table if not exists echat.story_marks (
+  story text not null references echat.stories on delete cascade,
+  who text not null references echat.people on delete cascade,
+  liked boolean not null default false,
+  at bigint not null,
+  primary key (story, who)
+);
+create table if not exists echat.story_comments (
+  id text primary key,
+  story text not null references echat.stories on delete cascade,
+  who text not null references echat.people on delete cascade,
+  body text not null,
+  at bigint not null
+);
+create index if not exists story_comments_story on echat.story_comments (story, at);
 create table if not exists echat.hits (key text primary key, until timestamptz not null, n int not null);
 
 alter table echat.people enable row level security;
@@ -45,6 +70,9 @@ alter table echat.contacts enable row level security;
 alter table echat.blocks enable row level security;
 alter table echat.messages enable row level security;
 alter table echat.hits enable row level security;
+alter table echat.stories enable row level security;
+alter table echat.story_marks enable row level security;
+alter table echat.story_comments enable row level security;
 
 -- ---------- Ёрирасонҳо ----------
 create or replace function echat.fail(code int, msg text) returns void language plpgsql set search_path = '' as
@@ -135,6 +163,37 @@ begin
   perform echat.emit(t, 'message', echat.msg(m));
   return echat.msg(m);
 end $$;
+
+-- Сториси a-ро v мебинад, агар a ӯро илова карда ё ба ӯ навишта бошад. Ношинос, ки худаш илова кардааст, намебинад
+create or replace function echat.can_see(a text, v text) returns boolean language sql stable set search_path = '' as $$
+  select a = v or ((exists (select 1 from echat.contacts c where c.who = a and c.id = v)
+    or exists (select 1 from echat.messages m where m.sender = a and m.target = v))
+    and not echat.blocked(a, v) and not echat.blocked(v, a))
+$$;
+create or replace function echat.now_ms() returns bigint language sql volatile set search_path = '' as
+$$ select (extract(epoch from clock_timestamp()) * 1000)::bigint $$;
+create or replace function echat.story_card(v text, s echat.stories) returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_build_object('id', s.id, 'from', s.author, 'kind', s.kind, 'text', s.body, 'color', s.color, 'at', s.at,
+    'seen', v = s.author or exists (select 1 from echat.story_marks k where k.story = s.id and k.who = v),
+    'liked', exists (select 1 from echat.story_marks k where k.story = s.id and k.who = v and k.liked),
+    'likes', (select count(*) from echat.story_marks k where k.story = s.id and k.liked),
+    'comments', (select count(*) from echat.story_comments c where c.story = s.id))
+$$;
+create or replace function echat.open_story(v text, sid text) returns echat.stories language plpgsql volatile set search_path = '' as $$
+declare s echat.stories;
+begin
+  select * into s from echat.stories x where x.id = sid and x.at > echat.now_ms() - 86400000;
+  if s.id is null or not echat.can_see(s.author, v) then perform echat.fail(404, 'Ин сторис дигар нест'); end if;
+  return s;
+end $$;
+create or replace function echat.comment_card(v text, c echat.story_comments) returns jsonb language sql stable set search_path = '' as $$
+  select jsonb_build_object('id', c.id, 'text', c.body, 'at', c.at, 'who', echat.card(v, p, false)) from echat.people p where p.id = c.who
+$$;
+-- Ба муаллиф: касе лайк монд ё навишт
+create or replace function echat.story_news(s echat.stories, me echat.people, what text, words text) returns void language sql volatile set search_path = '' as $$
+  select echat.emit(s.author, 'story_news', jsonb_build_object('story', echat.story_card(s.author, s), 'who', echat.card(s.author, me, false), 'what', what, 'text', words))
+  where s.author <> me.id
+$$;
 
 -- ---------- Профил ҳамроҳи аккаунт сохта мешавад ----------
 create or replace function echat.on_signup() returns trigger language plpgsql security definer set search_path = '' as $$
@@ -297,7 +356,7 @@ begin
   if file_id !~ '^[a-f0-9]{24}$' then perform echat.fail(400, 'Дархост нодуруст аст'); end if;
   select x.metadata into o from storage.objects x where x.bucket_id = 'files' and x.name = me.id || '/' || file_id;
   if o is null then perform echat.fail(400, 'Файл бор нашуд'); end if;
-  if exists (select 1 from echat.messages m where m.id = file_id) then perform echat.fail(409, 'Ин файл аллакай фиристода шуд'); end if;
+  if exists (select 1 from echat.messages m where m.id = file_id) or exists (select 1 from echat.stories s where s.id = file_id) then perform echat.fail(409, 'Ин файл аллакай фиристода шуд'); end if;
   mime := lower(coalesce(o ->> 'mimetype', ''));
   if k is null or k not in ('image', 'video', 'voice') or mime !~ '^(image/(png|jpeg|gif|webp|avif|bmp)|video/[a-z0-9.+-]+|audio/[a-z0-9.+-]+)$' then k := 'file'; end if;
   b := jsonb_build_object('mime', mime, 'size', (o ->> 'size')::bigint, 'name', left(coalesce(nullif(name, ''), 'файл'), 200));
@@ -346,6 +405,100 @@ begin
   end if;
 end $$;
 
+-- ---------- Сторис ----------
+create or replace function public.echat_stories() returns jsonb language plpgsql security definer set search_path = '' as $$
+declare me echat.people := echat.me(); edge bigint := echat.now_ms() - 86400000;
+begin
+  perform echat.hit('stories:' || me.id, 60, 60);
+  return jsonb_build_object(
+    'stories', (select coalesce(jsonb_agg(echat.story_card(me.id, s) order by s.at), '[]') from echat.stories s
+      where s.at > edge and s.author in (select me.id union select k from echat.circle(me.id) k) and echat.can_see(s.author, me.id)),
+    -- Файлҳои мӯҳлаташон гузаштаро сайти худи муаллиф нест мекунад
+    'expired', (select coalesce(jsonb_agg(s.id), '[]') from echat.stories s where s.author = me.id and s.at <= edge));
+end $$;
+
+create or replace function public.echat_story(sid text, skind text, words text default '', tone int default 0) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare me echat.people := echat.me(); s echat.stories; o jsonb; w text := left(trim(coalesce(words, ''), E' \n\r\t'), 300); p text;
+begin
+  perform echat.hit('story:' || me.id, 30, 3600, 'Сторисҳо хеле зиёданд. Баъдтар аз нав кӯшиш кунед.');
+  if (select count(*) from echat.stories x where x.author = me.id and x.at > echat.now_ms() - 86400000) >= 30 then perform echat.fail(400, 'Дар як рӯз то 30 сторис мумкин аст'); end if;
+  if skind = 'text' then
+    if w = '' then perform echat.fail(400, 'Матни сторисро нависед'); end if;
+    sid := echat.new_id();
+  elsif skind in ('image', 'video') and sid ~ '^[a-f0-9]{24}$' then
+    select x.metadata into o from storage.objects x where x.bucket_id = 'files' and x.name = me.id || '/' || sid;
+    if o is null then perform echat.fail(400, 'Файл бор нашуд'); end if;
+    if lower(coalesce(o ->> 'mimetype', '')) !~ (case skind when 'image' then '^image/(png|jpeg|webp)$' else '^video/[a-z0-9.+-]+$' end) then perform echat.fail(400, 'Ин намуди файл барои сторис намешавад'); end if;
+    if exists (select 1 from echat.messages m where m.id = sid) or exists (select 1 from echat.stories x where x.id = sid) then perform echat.fail(409, 'Ин файл аллакай фиристода шуд'); end if;
+  else perform echat.fail(400, 'Дархост нодуруст аст');
+  end if;
+  insert into echat.stories values (sid, me.id, skind, w, case when tone between 0 and 7 then tone else 0 end, echat.now_ms()) returning * into s;
+  for p in select x.id from echat.circle(me.id) k join echat.people x on x.id = k where x.seen > now() - interval '90 seconds' and echat.can_see(me.id, x.id) loop
+    perform echat.emit(p, 'story', echat.story_card(p, s));
+  end loop;
+  perform echat.emit(me.id, 'story', echat.story_card(me.id, s));
+  return echat.story_card(me.id, s);
+end $$;
+
+create or replace function public.echat_story_delete(sid text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare me echat.people := echat.me(); s echat.stories; p text;
+begin
+  delete from echat.stories x where x.id = sid and x.author = me.id returning * into s;
+  if s.id is null then perform echat.fail(404, 'Ин сторис дигар нест'); end if;
+  if s.at > echat.now_ms() - 86400000 then
+    for p in select me.id union select x.id from echat.circle(me.id) k join echat.people x on x.id = k where x.seen > now() - interval '90 seconds' and echat.can_see(me.id, x.id) loop
+      perform echat.emit(p, 'story_gone', jsonb_build_object('id', s.id));
+    end loop;
+  end if;
+  return jsonb_build_object('file', case when s.kind <> 'text' then s.author || '/' || s.id end);
+end $$;
+
+-- Кушодани сторис: «дида шуд», комментҳо ва барои муаллиф рӯйхати дидагон
+create or replace function public.echat_story_view(sid text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare me echat.people := echat.me(); s echat.stories;
+begin
+  perform echat.hit('sview:' || me.id, 300, 60);
+  s := echat.open_story(me.id, sid);
+  if s.author <> me.id then insert into echat.story_marks values (s.id, me.id, false, echat.now_ms()) on conflict do nothing; end if;
+  return jsonb_build_object('story', echat.story_card(me.id, s),
+    'comments', (select coalesce(jsonb_agg(echat.comment_card(me.id, t::echat.story_comments) order by t.at), '[]') from
+      (select c.* from echat.story_comments c where c.story = s.id and not echat.blocked(me.id, c.who) and not echat.blocked(c.who, me.id) order by c.at desc limit 200) t),
+    'viewers', case when s.author = me.id then (select coalesce(jsonb_agg(jsonb_build_object('who', echat.card(me.id, p, false), 'liked', k.liked) order by k.liked desc, k.at desc), '[]')
+      from echat.story_marks k join echat.people p on p.id = k.who where k.story = s.id) end);
+end $$;
+
+create or replace function public.echat_story_like(sid text, liked boolean) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare me echat.people := echat.me(); s echat.stories; was boolean;
+begin
+  perform echat.hit('slike:' || me.id, 60, 60);
+  s := echat.open_story(me.id, sid);
+  if s.author = me.id then perform echat.fail(400, 'Ин сториси худи шумост'); end if;
+  select k.liked into was from echat.story_marks k where k.story = s.id and k.who = me.id;
+  insert into echat.story_marks as k values (s.id, me.id, coalesce(echat_story_like.liked, false), echat.now_ms()) on conflict (story, who) do update set liked = excluded.liked;
+  if coalesce(echat_story_like.liked, false) and not coalesce(was, false) then perform echat.story_news(s, me, 'like', ''); end if;
+  return echat.story_card(me.id, s);
+end $$;
+
+create or replace function public.echat_story_comment(sid text, words text) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare me echat.people := echat.me(); s echat.stories; c echat.story_comments; w text := left(trim(coalesce(words, ''), E' \n\r\t'), 500);
+begin
+  perform echat.hit('scomment:' || me.id, 20, 60);
+  s := echat.open_story(me.id, sid);
+  if w = '' then perform echat.fail(400, 'Коммент холӣ аст'); end if;
+  if (select count(*) from echat.story_comments x where x.story = s.id) >= 1000 then perform echat.fail(400, 'Комментҳо хеле зиёданд'); end if;
+  insert into echat.story_comments values (echat.new_id(), s.id, me.id, w, echat.now_ms()) returning * into c;
+  perform echat.story_news(s, me, 'comment', w);
+  return echat.comment_card(me.id, c);
+end $$;
+
+-- Комментро нависанда ё соҳиби сторис нест мекунад
+create or replace function public.echat_story_uncomment(cid text) returns void language plpgsql security definer set search_path = '' as $$
+declare me echat.people := echat.me();
+begin
+  delete from echat.story_comments c using echat.stories s where c.id = cid and s.id = c.story and (c.who = me.id or s.author = me.id);
+  if not found then perform echat.fail(404, 'Коммент ёфт нашуд'); end if;
+end $$;
+
 -- ---------- Файлҳо ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
   ('files', 'files', false, 52428800, null),
@@ -367,7 +520,8 @@ declare me text := public.echat_id();
 begin
   if me is null then return false; end if;
   if bucket in ('files', 'photos') and split_part(path, '/', 1) = me then return true; end if;
-  return bucket = 'files' and exists (select 1 from echat.messages m where m.id = split_part(path, '/', 2) and m.sender = split_part(path, '/', 1) and m.target = me);
+  return bucket = 'files' and (exists (select 1 from echat.messages m where m.id = split_part(path, '/', 2) and m.sender = split_part(path, '/', 1) and m.target = me)
+    or exists (select 1 from echat.stories s where s.id = split_part(path, '/', 2) and s.author = split_part(path, '/', 1) and s.at > echat.now_ms() - 86400000 and echat.can_see(s.author, me)));
 end $$;
 
 drop policy if exists echat_upload on storage.objects;
