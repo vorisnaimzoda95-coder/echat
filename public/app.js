@@ -1,7 +1,8 @@
-import { COLORS, colorOf, scene } from './brand.js';
+import { BUBBLE, COLORS, colorOf, scene } from './brand.js';
 import { qrSvg } from './qr.js';
 import * as cloud from './cloud.js';
 import { createStories } from './stories.js';
+import { openImage, toJpeg } from './photo.js';
 
 const $ = (id) => document.getElementById(id);
 function el(tag, props = {}, ...kids) {
@@ -249,9 +250,21 @@ function drawList() {
   };
   $('list').replaceChildren(...(NET ? [] : [row(ALL, 'Чати умумӣ', false)]), ...rows(known));
   if (near.length) $('list').append(el('h3', {}, NET ? 'Одамони нав' : 'Дигарон дар ин Wi‑Fi'), ...(NET ? near.map(askRow) : rows(near)));
-  if (!people.length) $('list').append(el('p', { className: 'alone' }, NET ? 'Ҳоло касе нест. «Илова»-ро пахш кунед: одамро бо ном ёбед ё силкаи худро ба дӯстатон фиристед.' : 'Ҳоло каси дигар нест. «Илова»-ро пахш кунед ва QR-коди худро ба дӯстатон нишон диҳед.'));
+  if (NET && known.length < 6) $('list').append(invite());
+  else if (!people.length) $('list').append(el('p', { className: 'alone' }, NET ? 'Ҳоло касе нест. «Илова»-ро пахш кунед: одамро бо ном ёбед ё силкаи худро ба дӯстатон фиристед.' : 'Ҳоло каси дигар нест. «Илова»-ро пахш кунед ва QR-коди худро ба дӯстатон нишон диҳед.'));
   const total = [...unread.values()].reduce((a, b) => a + b, 0);
   document.title = total ? `(${total}) echat` : 'echat';
+}
+// Рӯйхат ҳанӯз кӯтоҳ аст: дӯстонро даъват мекунем
+let inviteCard = null;
+function invite() {
+  if (inviteCard) return inviteCard;
+  const art = [[20, 60, 46, 0], [82, 26, 40, 4], [70, 92, 34, 6], [128, 74, 44, 3]].map(([x, y, r, c]) => `<path transform="translate(${x} ${y}) scale(${r / 46}) translate(-68.4 -135.7)" fill="${COLORS[c].hex}" d="${BUBBLE}"/>`).join('');
+  inviteCard = el('section', { className: 'invite' },
+    el('div', { className: 'invite-art', innerHTML: `<svg viewBox="0 0 160 124" aria-hidden="true">${art}</svg>` }),
+    el('h2', {}, 'Дӯстонро даъват кунед'), el('p', {}, 'Силкаатонро фиристед. Онҳо профил месозанд ва шумо гап мезанед.'),
+    el('div', { className: 'pair' }, copyButton(el('button', { className: 'btn' }), me.id), el('button', { className: 'btn', onclick: () => openAdd(true) }, icon('qr'), 'QR-код')));
+  return inviteCard;
 }
 function drawTop() {
   if (!current) return;
@@ -462,13 +475,57 @@ $('composer').onsubmit = async (e) => {
 $('pickMedia').onclick = () => $('mediaInput').click();
 $('pickFile').onclick = () => $('fileInput').click();
 for (const id of ['mediaInput', 'fileInput']) {
-  $(id).onchange = (e) => { [...e.target.files].forEach((f) => sendFile(f, id === 'fileInput')); e.target.value = ''; };
+  $(id).onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; if (id === 'mediaInput') pickPics(files); else files.forEach((f) => sendFile(f, true)); };
 }
-$('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); [...e.clipboardData.files].forEach((f) => sendFile(f)); } };
+$('text').onpaste = (e) => { if (e.clipboardData.files.length) { e.preventDefault(); pickPics([...e.clipboardData.files]); } };
 $('talk').ondragover = (e) => { e.preventDefault(); $('feed').classList.add('drop'); };
 $('talk').ondragleave = () => $('feed').classList.remove('drop');
-$('talk').ondrop = (e) => { e.preventDefault(); $('feed').classList.remove('drop'); [...e.dataTransfer.files].forEach((f) => sendFile(f)); };
+$('talk').ondrop = (e) => { e.preventDefault(); $('feed').classList.remove('drop'); pickPics([...e.dataTransfer.files]); };
 
+// Пеш аз фиристодан суратҳоро мебинем, зиёдатиро мегирем ва навишта мемонем
+let pics = null; // { to, items: [{ file, url }], at }
+function pickPics(files) {
+  files.filter((f) => !/^(image|video)\//.test(f.type)).forEach((f) => sendFile(f, true));
+  const items = files.filter((f) => /^(image|video)\//.test(f.type)).map((file) => ({ file, url: URL.createObjectURL(file) }));
+  if (!items.length || !current) return;
+  if (pics) { pics.items.push(...items); pics.at = pics.items.length - items.length; } else { pics = { to: current, items, at: 0 }; $('picsText').value = ''; }
+  drawPics();
+  if (!$('pics').open) $('pics').showModal();
+}
+function drawPics() {
+  const { items, at, to } = pics, it = items[at], video = (x) => x.file.type.startsWith('video/');
+  const big = video(it) ? el('video', { src: it.url, controls: true, playsInline: true }) : el('img', { src: it.url, alt: it.file.name });
+  big.onerror = () => big.replaceWith(el('p', { className: 'wait' }, `${it.file.name}: намоиш дода намешавад, вале ҳамчун файл меравад.`));
+  $('picsMain').replaceChildren(big);
+  $('picsStrip').replaceChildren(...items.map((x, i) => {
+    const b = el('button', { type: 'button', className: 'thumb', 'aria-label': `${i + 1} аз ${items.length}`, onclick: () => { pics.at = i; drawPics(); } }, video(x) ? el('video', { src: x.url, muted: true, preload: 'metadata' }) : el('img', { src: x.url, alt: '' }));
+    b.setAttribute('aria-current', i === at);
+    return b;
+  }), el('button', { type: 'button', className: 'thumb more', 'aria-label': 'Боз илова кардан', onclick: () => $('mediaInput').click() }, icon('plus')),
+  el('button', { type: 'button', className: 'thumb more', 'aria-label': 'Инро гирифтан', onclick: () => {
+    URL.revokeObjectURL(it.url);
+    items.splice(at, 1);
+    if (!items.length) return $('pics').close();
+    pics.at = Math.min(at, items.length - 1);
+    drawPics();
+  } }, icon('trash')));
+  $('picsT').textContent = to === ALL ? 'Ба чати умумӣ' : `Ба ${nameOf(to)}`;
+  $('picsGo').textContent = items.length > 1 ? `Фиристодани ${items.length} файл` : video(it) ? 'Фиристодани видео' : 'Фиристодани сурат';
+}
+$('pics').addEventListener('close', () => { pics?.items.forEach((x) => URL.revokeObjectURL(x.url)); pics = null; $('picsMain').replaceChildren(); });
+$('picsClose').onclick = () => $('pics').close();
+$('picsForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const { to, items } = pics, text = $('picsText').value.trim();
+  $('pics').close();
+  for (const { file } of items) upload(await lighter(file), { kind: file.type.split('/')[0], name: file.name }, to);
+  if (text) call('message', { to, text }).catch((err) => { drafts.set(to, text); if (current === to && !$('text').value) { $('text').value = text; fitText(); } toast(err.message); });
+};
+// Дар интернет сурати вазнинро сабук мекунем: зудтар меравад ва ҷойи кам мегирад
+async function lighter(file) {
+  if (!NET || file.size < 9e5 || !/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
+  try { const b = await toJpeg(await openImage(file, 2048)); return b.size < file.size ? b : file; } catch { return file; }
+}
 function sendFile(file, plain = false) {
   const kind = !plain && /^(image|video)\//.test(file.type) ? file.type.split('/')[0] : 'file';
   upload(file, { kind, name: file.name });

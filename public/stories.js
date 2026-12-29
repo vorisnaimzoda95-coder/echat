@@ -1,6 +1,7 @@
 // Сторис: 24 соат меистад. Навор дар болои рӯйхат, тамошо, лайк, коммент ва сохтан.
 import { COLORS, colorOf, BUBBLE } from './brand.js';
 import { upload } from './cloud.js';
+import { createEditor, FILTERS, openImage } from './photo.js';
 
 const DAY = 864e5, MAX_VIDEO = 60;
 const NS = 'http://www.w3.org/2000/svg';
@@ -297,7 +298,8 @@ export function createStories(c) {
   }
 
   // ---------- Сохтан ----------
-  const draft = { kind: 'text', color: 5, blob: null, url: null, media: null };
+  const draft = { kind: 'text', color: 5, media: null, file: null, url: null }; // media: 'image' ё 'video'
+  const editor = createEditor($('draftCanvas'), $('draftZoom'));
   let sending = null;
   const words = $('draftText');
   function drawDraft() {
@@ -308,15 +310,17 @@ export function createStories(c) {
     $('draftBox').className = 'draft' + (isText ? ' words' : '');
     words.hidden = !isText;
     $('draftDots').hidden = !isText;
-    $('draftCap').hidden = isText || !draft.blob;
-    $('draftPick').hidden = isText;
-    $('draftPick').lastChild.textContent = draft.blob ? 'Иваз кардан' : 'Интихоби сурат ё видео';
-    $('draftPick').classList.toggle('over', !draft.blob);
-    $('draftMedia').hidden = isText;
+    $('draftCap').hidden = isText || !draft.media;
+    $('draftPick').hidden = isText || !!draft.media;
+    $('draftSwap').hidden = isText || !draft.media;
+    $('draftCanvas').hidden = $('draftTools').hidden = isText || draft.media !== 'image';
+    $('draftVideo').hidden = isText || draft.media !== 'video';
+    if (isText) $('draftVideo').firstChild?.pause();
+    for (const [i, b] of [...$('draftFilters').children].entries()) b.setAttribute('aria-pressed', i === editor.filter);
     words.className = 'words-in ' + sizeOf(words.value);
     words.style.height = '0';
     words.style.height = words.scrollHeight + 'px';
-    $('draftGo').disabled = !!sending || (isText ? !words.value.trim() : !draft.blob);
+    $('draftGo').disabled = !!sending || (isText ? !words.value.trim() : !draft.media);
   }
   function compose() {
     $('draftErr').textContent = '';
@@ -335,41 +339,54 @@ export function createStories(c) {
   words.oninput = drawDraft;
   $('kindText').onclick = () => { draft.kind = 'text'; drawDraft(); words.focus(); };
   $('kindMedia').onclick = () => { draft.kind = 'media'; drawDraft(); };
-  $('draftPick').onclick = () => $('draftFile').click();
-  $('draftFile').onchange = async () => {
-    const f = $('draftFile').files[0];
-    $('draftFile').value = '';
-    if (!f) return;
+  $('draftPick').onclick = $('draftSwap').onclick = () => $('draftFile').click();
+  $('draftFile').onchange = () => { take($('draftFile').files[0]); $('draftFile').value = ''; };
+  // Дар компютер: суратро кашида партоед ё аз хотира гузоред
+  $('newStory').ondragover = (e) => e.preventDefault();
+  $('newStory').ondrop = (e) => { e.preventDefault(); take(e.dataTransfer.files[0]); };
+  $('newStory').addEventListener('paste', (e) => { if (e.clipboardData.files.length) { e.preventDefault(); take(e.clipboardData.files[0]); } });
+  function dropDraft() {
+    $('draftVideo').replaceChildren();
+    if (draft.url) URL.revokeObjectURL(draft.url);
+    draft.media = draft.file = draft.url = null;
+    editor.clear();
+  }
+  let taking = 0;
+  async function take(f) {
+    if (!f || sending) return;
+    const turn = ++taking;
+    draft.kind = 'media';
     $('draftErr').textContent = '';
+    $('draftBox').classList.add('busy');
     try {
-      const m = f.type.startsWith('video/') ? await readVideo(f) : await readImage(f);
-      if (draft.url) URL.revokeObjectURL(draft.url);
-      Object.assign(draft, m, { url: m.node.src });
-      $('draftMedia').replaceChildren(m.node);
-    } catch (e) { $('draftErr').textContent = e.message; }
-    drawDraft();
-  };
-  // Сурат то 1080×1920 хурд мешавад, то зуд кушода шавад
-  async function readImage(f) {
-    const src = URL.createObjectURL(f), img = el('img', { src });
-    try { await img.decode(); } catch { URL.revokeObjectURL(src); throw new Error('Ин файл кушода нашуд. Сурати JPG ё PNG ё видео интихоб кунед.'); }
-    const k = Math.min(1, 1080 / img.naturalWidth, 1920 / img.naturalHeight);
-    const cv = el('canvas', { width: Math.max(1, Math.round(img.naturalWidth * k)), height: Math.max(1, Math.round(img.naturalHeight * k)) }), g = cv.getContext('2d');
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, cv.width, cv.height);
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(img, 0, 0, cv.width, cv.height);
-    URL.revokeObjectURL(src);
-    const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.86));
-    return { blob, media: 'image', node: el('img', { src: URL.createObjectURL(blob), alt: 'Сурати интихобшуда' }) };
+      if (f.type.startsWith('video/')) {
+        const node = await readVideo(f);
+        if (turn !== taking) return URL.revokeObjectURL(node.src);
+        dropDraft();
+        Object.assign(draft, { media: 'video', file: f, url: node.src });
+        $('draftVideo').replaceChildren(node);
+      } else {
+        const img = await openImage(f, 2200);
+        if (turn !== taking) return;
+        dropDraft();
+        draft.media = 'image';
+        editor.set(img);
+        $('draftFilters').replaceChildren(...FILTERS.map((x, i) => el('button', { type: 'button', onclick: () => { editor.filter = i; drawDraft(); } }, el('span', { className: 'shape' }, editor.thumb(i)), x.name)));
+      }
+    } catch (e) { $('draftErr').textContent = e.message; } finally { if (turn === taking) drawDraft(); }
   }
   async function readVideo(f) {
     if (f.size > c.maxFile) throw new Error('Видео аз 50 МБ калон аст. Видеои кӯтоҳтар интихоб кунед.');
     const node = el('video', { src: URL.createObjectURL(f), muted: true, loop: true, controls: true });
     node.setAttribute('playsinline', '');
     try { await new Promise((ok, no) => { node.onloadedmetadata = ok; node.onerror = no; }); } catch { throw new Error('Ин видео кушода нашуд. Видеои MP4 интихоб кунед.'); }
+    // Баъзе видеоҳои сабтшуда дарозии худро намегӯянд: то охир меравем ва меёбем
+    if (node.duration === Infinity) {
+      await new Promise((ok) => { node.ondurationchange = () => node.duration < Infinity && ok(); setTimeout(ok, 4000); node.currentTime = 1e7; });
+      node.currentTime = 0;
+    }
     if (node.duration > MAX_VIDEO + 1) throw new Error('Видео аз 1 дақиқа дароз аст. Видеои кӯтоҳтар интихоб кунед.');
-    return { blob: f, media: 'video', node };
+    return node;
   }
   $('draftForm').onsubmit = async (e) => {
     e.preventDefault();
@@ -383,12 +400,14 @@ export function createStories(c) {
         await call('story/text', { text: words.value, color: draft.color });
         words.value = '';
       } else {
-        sending = upload(draft.blob, { story: true, kind: draft.media, text: $('draftWords').value }, null, (f) => { go.textContent = `Фиристода мешавад: ${Math.round(f * 100)}%`; });
+        sending = {};
+        drawDraft();
+        go.textContent = 'Омода мешавад…';
+        const blob = draft.media === 'image' ? await editor.blob() : draft.file;
+        sending = upload(blob, { story: true, kind: draft.media, text: $('draftWords').value }, null, (f) => { go.textContent = `Фиристода мешавад: ${Math.round(f * 100)}%`; });
         drawDraft();
         await sending.done;
-        $('draftMedia').replaceChildren();
-        URL.revokeObjectURL(draft.url);
-        draft.blob = draft.url = null;
+        dropDraft();
         $('draftWords').value = '';
       }
       $('newStory').close();

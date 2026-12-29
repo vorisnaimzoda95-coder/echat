@@ -194,8 +194,14 @@
     <div class="tabs"><button type="button" id="kindText" aria-pressed="true">Матн</button><button type="button" id="kindMedia" aria-pressed="false">Сурат ё видео</button></div>
     <div class="draft" id="draftBox">
       <textarea id="draftText" class="words-in xl" maxlength="300" rows="1" placeholder="Чӣ гап?" aria-label="Матни сторис"></textarea>
-      <div id="draftMedia"></div>
-      <button type="button" class="btn soft" id="draftPick"><svg><use href="#i-image"/></svg><span></span></button>
+      <canvas id="draftCanvas" tabindex="0" aria-label="Суратро бо ангушт ҷойгир кунед" hidden></canvas>
+      <div id="draftVideo" hidden></div>
+      <button type="button" class="drop-zone" id="draftPick"><svg class="drop-art" viewBox="26 92 84 86" aria-hidden="true"><path d="M57 169.2A35.4 35.4 0 1 0 36.9 151.6L39 155.5L34.1 171.9L51.5 167.2Z"/><g transform="translate(68.400 135.700) scale(.36)"><rect x="-46" y="-36" width="92" height="72" rx="12"/><circle cx="-18" cy="-10" r="8"/><path d="M-44 26-10-2 12 18 26 8 44 24"/></g></svg><b>Сурат ё видео интихоб кунед</b><span>Аз галерея ё камера, видео то 1 дақиқа</span></button>
+      <button type="button" class="btn swap" id="draftSwap" hidden><svg><use href="#i-image"/></svg>Иваз кардан</button>
+    </div>
+    <div id="draftTools" hidden>
+      <div class="filters" id="draftFilters" role="group" aria-label="Рангубор"></div>
+      <label class="zoom">Андоза<input type="range" id="draftZoom" min="1" max="4" step="0.01" value="1"></label>
     </div>
     <div class="dots" id="draftDots" role="group" aria-label="Ранги сторис"></div>
     <div class="field" id="draftCap" hidden><label for="draftWords">Навиштаи зери сурат</label><input id="draftWords" maxlength="200" autocomplete="off"></div>
@@ -203,6 +209,16 @@
     <p class="err" id="draftErr" role="alert"></p>
     <button class="btn primary wide" id="draftGo">Сторисро гузоштан</button>
     <p class="hint">24 соат меистад. Онро одамоне мебинанд, ки шумо илова кардаед ё ба онҳо навиштаед.</p>
+  </form>
+</dialog>
+
+<dialog id="pics" class="sheet" aria-labelledby="picsT">
+  <form id="picsForm">
+    <header><h2 id="picsT">Фиристодан</h2><button type="button" class="ic" id="picsClose" aria-label="Пӯшидан"><svg><use href="#i-close"/></svg></button></header>
+    <div class="pics-main" id="picsMain"></div>
+    <div class="pics-strip" id="picsStrip"></div>
+    <div class="field"><label for="picsText">Навишта</label><input id="picsText" maxlength="1000" autocomplete="off" placeholder="Агар хоҳед, чизе нависед"></div>
+    <button class="btn primary wide" id="picsGo"></button>
   </form>
 </dialog>
 

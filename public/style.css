@@ -103,7 +103,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round
 .row-main b { font-weight: 700; font-size: 1.0625rem; line-height: 1.3; }
 .row-main span { color: var(--muted); font-size: .9375rem; }
 .row-side { text-align: right; font-size: .8125rem; color: var(--muted); align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; padding-top: 3px; }
-.badge { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--ink); color: var(--on-ink); font-weight: 750; line-height: 22px; text-align: center; }
+.badge { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--c); color: #111; font-weight: 800; line-height: 22px; text-align: center; }
 .alone { padding: 20px 12px; color: var(--muted); }
 #list h3, #found h3 { margin: 18px 12px 6px; font-size: .9375rem; font-weight: 650; color: var(--muted); }
 #found h3 { margin-inline: 0; }
@@ -308,6 +308,7 @@ html:not([data-cloud]) .cloud { display: none !important; }
 .story-stage { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; overflow: hidden; }
 .words .story-stage { background: var(--b); }
 .story-stage img, .story-stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.story-stage img { object-fit: cover; }
 .wait { padding: 24px; text-align: center; }
 .words-in { width: 100%; margin: 0; padding: 0 28px; text-align: center; font-weight: 800; letter-spacing: -.02em; line-height: 1.14; color: #111; overflow-wrap: anywhere; white-space: pre-wrap; }
 .words-in.xl { font-size: 2.75rem; }
@@ -339,7 +340,7 @@ html:not([data-cloud]) .cloud { display: none !important; }
 .count { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 48px; height: 48px; padding: 0 8px; border-radius: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .count svg { width: 28px; height: 28px; flex: none; }
 .count span:empty { display: none; }
-.like.on svg, .liked { color: #ff5a6e; fill: currentColor; }
+.like.on svg, .liked { color: #ff1f3d; stroke: #ff1f3d; fill: #ff1f3d; }
 .story-panel { position: absolute; z-index: 5; inset: auto 0 calc(76px + env(safe-area-inset-bottom)); height: 58%; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); border-radius: 28px 28px 0 0; }
 .story-panel header { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 4px 22px; }
 .story-panel h2 { font-size: 1.375rem; }
@@ -353,15 +354,47 @@ html:not([data-cloud]) .cloud { display: none !important; }
 .say .ic svg { width: 19px; height: 19px; }
 .say .liked { width: 24px; height: 24px; margin: 6px; }
 
-.draft { position: relative; display: grid; place-items: center; height: min(46dvh, 440px); aspect-ratio: 9 / 13; max-width: 100%; margin: 0 auto 18px; border-radius: 28px; overflow: hidden; background: var(--ground); }
+.draft { position: relative; display: grid; place-items: center; height: min(50dvh, 480px); aspect-ratio: 9 / 16; max-width: 100%; margin: 0 auto 18px; border-radius: 28px; overflow: hidden; background: var(--ground); }
 .draft.words { background: var(--b); }
 .draft textarea { border: 0; outline: 0; background: none; resize: none; overflow: hidden; max-height: 100%; padding: 0 20px; }
 .draft textarea::placeholder { color: #111; opacity: .5; }
 .draft:focus-within { box-shadow: 0 0 0 3px var(--ink); }
-#draftMedia, #draftMedia > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-#draftMedia:not(:empty) { background: #111; }
-#draftPick { position: absolute; top: 12px; background: var(--paper); }
-#draftPick.over { position: static; }
+#draftCanvas, #draftVideo, #draftVideo > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#draftCanvas { cursor: grab; touch-action: none; }
+#draftCanvas:active { cursor: grabbing; }
+#draftVideo { background: #111; }
+.draft.busy > * { opacity: .45; }
+.drop-zone { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px; border-radius: inherit; background: #ffd63d; color: #111; }
+.drop-zone b { font-size: 1.25rem; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+.drop-zone span { font-size: .9375rem; }
+.drop-art { width: 112px; height: 115px; margin-bottom: 8px; stroke: #ffd63d; stroke-width: 6; }
+.drop-art > path { fill: #111; stroke: none; }
+.swap { position: absolute; top: 12px; min-height: 40px; background: rgb(0 0 0 / .66); color: #fff; }
+.filters { display: flex; gap: 6px; margin: 0 -28px 14px; padding: 4px 28px; overflow-x: auto; scrollbar-width: none; }
+.filters button { flex: none; width: 74px; padding: 4px 0 6px; border-radius: 14px; font-size: .8125rem; font-weight: 600; color: var(--muted); }
+.filters .shape { width: 58px; height: 59px; margin: 0 auto 4px; }
+.filters canvas { width: 100%; height: 100%; object-fit: cover; }
+.filters button[aria-pressed=true] { background: var(--ink); color: var(--on-ink); }
+
+/* Суратҳо пеш аз фиристодан */
+.pics-main { display: grid; place-items: center; height: min(48dvh, 460px); margin-bottom: 12px; border-radius: 28px; overflow: hidden; background: #111; color: #fff; }
+.pics-main img, .pics-main video { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.pics-strip { display: flex; gap: 8px; margin: 0 -28px 18px; padding: 4px 28px; overflow-x: auto; scrollbar-width: none; }
+.thumb { flex: none; width: 60px; height: 60px; border-radius: 16px; overflow: hidden; background: var(--ground); }
+.thumb img, .thumb video { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.thumb[aria-current=true] { box-shadow: 0 0 0 3px var(--paper), 0 0 0 6px var(--ink); }
+.more { display: grid; place-items: center; }
+.more:hover { background: var(--press); }
+.more svg { width: 24px; height: 24px; }
+
+/* Даъват */
+.invite { position: relative; margin: 16px 8px 12px; padding: 22px 20px 20px; border-radius: 28px; overflow: hidden; background: #ffd63d; color: #111; }
+.invite-art { height: 118px; margin: -4px 0 14px; }
+.invite-art svg { display: block; height: 100%; stroke: none; overflow: visible; }
+.invite h2 { font-size: 1.5rem; }
+.invite p { margin: 6px 0 16px; font-size: .9375rem; }
+.invite .btn { padding-inline: 10px; background: #111; color: #fff; font-size: .9375rem; }
+.invite .btn:hover { opacity: .84; }
 #draftDots { margin: 0 auto 20px; }
 #personStory { margin-top: 10px; }
 
