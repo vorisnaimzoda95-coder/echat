@@ -1,5 +1,6 @@
 import { COLORS, colorOf, scene } from './brand.js';
 import { qrSvg } from './qr.js';
+import * as cloud from './cloud.js';
 
 const $ = (id) => document.getElementById(id);
 function el(tag, props = {}, ...kids) {
@@ -18,6 +19,8 @@ function icon(name) {
   return s;
 }
 
+const CLOUD = document.documentElement.hasAttribute('data-cloud'); // GitHub Pages бо Supabase, бе сервери худӣ
+if (CLOUD) document.documentElement.setAttribute('data-net', '');
 const NET = document.documentElement.hasAttribute('data-net'); // дар интернет (true) ё дар як Wi‑Fi (false)
 const ALL = 'all';
 let ice = [], maxFile = Infinity;
@@ -33,7 +36,10 @@ const drafts = new Map();
 const narrow = matchMedia('(max-width: 760px)');
 
 // ---------- Алоқа бо сервер ----------
+const photoUrl = (photo) => (CLOUD ? cloud.photoUrl(photo) : '/photos/' + photo);
+const fileUrl = async (m, download) => (CLOUD ? cloud.fileUrl(m, download) : `/files/${m.id}${download ? '?download' : ''}`);
 async function call(path, body) {
+  if (CLOUD) return cloud.call(path, body);
   let r;
   try {
     r = await fetch('/api/' + path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -55,7 +61,7 @@ function toast(text) {
 
 function connect() {
   stream?.close();
-  stream = new EventSource('/api/events');
+  stream = CLOUD ? new cloud.Stream() : new EventSource('/api/events');
   const on = (name, fn) => stream.addEventListener(name, (e) => fn(JSON.parse(e.data)));
   on('init', (d) => {
     $('offline').hidden = true;
@@ -78,6 +84,16 @@ function connect() {
     openLink();
   });
   on('contacts', (ids) => { contacts = new Set(ids); drawList(); drawFound(); });
+  on('online', (ids) => {
+    const now = new Set(ids);
+    for (const u of [...users.values()]) {
+      if (u.id === me.id || u.hit || u.online === now.has(u.id)) continue;
+      users.set(u.id, { ...u, online: now.has(u.id) });
+      if (u.online && callNow?.peer === u.id && callNow.state !== 'live') endCall('Пайваст канда шуд', false);
+    }
+    drawList();
+    drawTop();
+  });
   on('blocked', (ids) => { blocked = new Set(ids); drawList(); });
   on('added', ({ from }) => { if (!contacts.has(from)) toast(`${nameOf(from)} шуморо илова кард`); });
   on('user', (u) => {
@@ -115,7 +131,7 @@ function connect() {
   on('signal', ({ from, data }) => { signals = signals.then(() => onSignal(from, data)).catch((e) => console.error(e)); });
   stream.onerror = () => {
     $('offline').hidden = false;
-    if (stream.readyState === EventSource.CLOSED) {
+    if (stream.readyState === 2) {
       setTimeout(() => call('me').then(connect).catch((e) => (e.status === 401 ? showDoor() : connect())), 2500);
     }
   };
@@ -151,7 +167,7 @@ function fillAva(node, id, name, online) {
   node.classList.toggle('on', !!online);
   node.classList.toggle('room', id === ALL);
   node.style.setProperty('--c', colorOf(u));
-  node.replaceChildren(shape(u?.photo && '/photos/' + u.photo, name));
+  node.replaceChildren(shape(u?.photo && photoUrl(u.photo), name));
   if (id === ALL) node.replaceChildren(mark());
   return node;
 }
@@ -302,31 +318,32 @@ function bubble(m, start) {
   const mine = m.from === me.id;
   const b = el('div', { className: 'bub' });
   if (start && !mine && m.to === ALL) b.append(el('span', { className: 'who', 'data-who': m.from }, nameOf(m.from)));
-  const url = '/files/' + m.id;
-  const asFile = () => el('a', { className: 'file', href: url + '?download', download: m.name }, icon('down'),
+  const asFile = () => el('a', { className: 'file', href: CLOUD ? '#' : `/files/${m.id}?download`, download: m.name, onclick: CLOUD ? (e) => { e.preventDefault(); saveFile(m); } : null }, icon('down'),
     el('span', {}, el('b', {}, m.name), el('small', {}, fileSize(m.size))));
 
   if (m.kind === 'text') b.append(el('span', { className: 'txt' }, ...linkify(m.text)));
   else if (m.kind === 'image') {
     b.classList.add('media');
-    const img = el('img', { src: url, alt: `Сурат аз ${nameOf(m.from)}` });
+    const img = el('img', { alt: `Сурат аз ${nameOf(m.from)}` });
     const shot = el('button', { className: 'shot', onclick: () => view(m), 'aria-label': 'Суратро калон кардан' }, img);
     img.onerror = () => { b.classList.remove('media'); shot.replaceWith(asFile()); };
+    fileUrl(m).then((u) => { img.src = u; }).catch(img.onerror);
     stickAfterLoad(img, 'load');
     b.append(shot);
   } else if (m.kind === 'video') {
     b.classList.add('media', 'vid');
-    const v = el('video', { src: url, controls: true, preload: 'metadata' });
+    const v = el('video', { controls: true, preload: 'metadata' });
     v.setAttribute('playsinline', '');
     let retried = false;
     v.onerror = async () => {
       if (retried) { b.classList.remove('media'); v.replaceWith(asFile()); return; }
       retried = true; // баъзе iPhone-ҳо бо сертификати маҳаллӣ видеоро танҳо ҳамин тавр мекушоянд
-      try { v.src = URL.createObjectURL(await (await fetch(url)).blob()); } catch { v.replaceWith(asFile()); }
+      try { v.src = URL.createObjectURL(await (await fetch(await fileUrl(m))).blob()); } catch { b.classList.remove('media'); v.replaceWith(asFile()); }
     };
+    fileUrl(m).then((u) => { v.src = u; }).catch(v.onerror);
     stickAfterLoad(v, 'loadedmetadata');
     b.append(v);
-  } else if (m.kind === 'voice') b.append(voice(m, url));
+  } else if (m.kind === 'voice') b.append(voice(m));
   else b.append(asFile());
 
   b.append(el('time', { className: 'at', dateTime: new Date(m.at).toISOString() }, time(m.at)));
@@ -345,10 +362,14 @@ async function remove(m) {
   if (!confirm('Ин паём барои ҳама нест карда шавад?')) return;
   try { await call('delete', { id: m.id }); } catch (e) { toast(e.message); }
 }
-function view(m) {
-  $('viewerImg').src = '/files/' + m.id;
+async function saveFile(m) {
+  try { location.assign(await fileUrl(m, true)); } catch (e) { toast(e.message); } // ҷавоб «attachment» аст, пас саҳифа иваз намешавад
+}
+async function view(m) {
+  try { $('viewerImg').src = await fileUrl(m); } catch (e) { return toast(e.message); }
   $('viewerImg').alt = `Сурат аз ${nameOf(m.from)}`;
-  $('viewerSave').href = `/files/${m.id}?download`;
+  $('viewerSave').href = CLOUD ? '#' : `/files/${m.id}?download`;
+  $('viewerSave').onclick = CLOUD ? (e) => { e.preventDefault(); saveFile(m); } : null;
   $('viewer').showModal();
 }
 $('viewerClose').onclick = () => $('viewer').close();
@@ -356,7 +377,7 @@ $('viewerImg').onclick = () => $('viewer').close();
 
 // Паёми овозӣ
 let playing = null;
-function voice(m, url) {
+function voice(m) {
   const audio = new Audio();
   const peaks = m.peaks?.length ? m.peaks : new Array(40).fill(30);
   const btn = el('button', { className: 'ic', type: 'button', 'aria-label': 'Гӯш кардан' }, icon('play'));
@@ -364,7 +385,7 @@ function voice(m, url) {
   const wave = el('span', { className: 'wave' }, ...bars);
   const t = el('time', {}, dur(m.duration));
   let ready;
-  const load = () => (ready ||= fetch(url).then((r) => { if (!r.ok) throw 0; return r.blob(); })
+  const load = () => (ready ||= fileUrl(m).then((u) => fetch(u)).then((r) => { if (!r.ok) throw 0; return r.blob(); })
     .then((b) => { audio.src = URL.createObjectURL(b); }).catch((e) => { ready = null; throw e; }));
   const draw = () => {
     const f = m.duration ? audio.currentTime / m.duration : 0;
@@ -443,7 +464,20 @@ function upload(blob, meta, to = current) {
   const btn = el('button', { type: 'button' }, 'Бекор кардан');
   const item = { to, node: el('div', { className: 'msg mine start end' }, el('div', { className: 'bub prog' }, label, bar, btn)) };
   const done = () => { pending.splice(pending.indexOf(item), 1); item.node.remove(); if (current === to && !$('feed').childElementCount) drawFeed(); };
+  const again = (msg) => {
+    label.textContent = msg;
+    bar.hidden = true;
+    btn.textContent = 'Аз нав фиристодан';
+    btn.onclick = () => { label.textContent = KIND[meta.kind] || meta.name; bar.hidden = false; bar.value = 0; start(); };
+  };
   const start = () => {
+    if (CLOUD) {
+      const job = cloud.upload(blob, meta, to, (f) => { bar.value = f; });
+      btn.textContent = 'Бекор кардан';
+      btn.onclick = () => { job.abort(); done(); };
+      job.done.then(() => { if (pending.includes(item)) done(); }, (e) => again(e.message));
+      return;
+    }
     const x = new XMLHttpRequest();
     x.open('POST', '/api/upload');
     x.setRequestHeader('Content-Type', blob.type || 'application/octet-stream');
@@ -452,10 +486,7 @@ function upload(blob, meta, to = current) {
     const fail = () => {
       let msg = 'Фиристода нашуд';
       try { msg = JSON.parse(x.responseText).error || msg; } catch { /* ҷавоб нест */ }
-      label.textContent = msg;
-      bar.hidden = true;
-      btn.textContent = 'Аз нав фиристодан';
-      btn.onclick = () => { label.textContent = KIND[meta.kind] || meta.name; bar.hidden = false; bar.value = 0; start(); };
+      again(msg);
     };
     x.onload = () => (x.status === 200 ? done() : fail());
     x.onerror = fail;
@@ -732,6 +763,7 @@ function endCall(text, tell = true) {
   if (text) toast(text);
 }
 addEventListener('pagehide', () => {
+  if (CLOUD) return cloud.bye(callNow && { id: callNow.id, peer: callNow.peer });
   if (callNow) navigator.sendBeacon('/api/signal', JSON.stringify({ to: callNow.peer, data: { type: 'end', callId: callNow.id } }));
 });
 
@@ -841,7 +873,7 @@ $('add').addEventListener('close', () => stopScan());
 let net = null;
 const loadNet = () => NET ? Promise.resolve(net = { addresses: [{}] }) : call('info').then((i) => { net = i; });
 const myAddress = () => net.addresses.find((a) => a.address === location.hostname) || net.addresses[0];
-const linkOf = (id, a) => NET ? `${location.origin}/#u=${id}` : `http://${a.address}:${net.port}/#u=${id}`;
+const linkOf = (id, a) => NET ? `${location.origin}${location.pathname}#u=${id}` : `http://${a.address}:${net.port}/#u=${id}`;
 
 async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { /* роҳи дуюм барои браузерҳое, ки инро манъ мекунанд */ }
@@ -949,7 +981,7 @@ function profileFields(box, user, full) {
   const pick = el('input', { type: 'file', accept: 'image/*', hidden: true });
   const change = el('button', { type: 'button', className: 'btn soft', onclick: () => pick.click() });
   const drop = el('button', { type: 'button', className: 'btn text', onclick: () => { v.blob = null; v.removed = true; draw(); change.focus(); } }, 'Суратро гирифтан');
-  const src = () => (v.blob ? url : user.photo && !v.removed ? '/photos/' + user.photo : null);
+  const src = () => (v.blob ? url : user.photo && !v.removed ? photoUrl(user.photo) : null);
   function draw() {
     box.style.setProperty('--c', COLORS[v.color].hex);
     face.replaceChildren(shape(src(), v.name));
@@ -990,7 +1022,10 @@ async function saveProfile(v) {
   await savePhoto(v);
 }
 async function savePhoto(v) {
-  if (v.blob) {
+  if (v.blob && CLOUD) {
+    try { await cloud.savePhoto(v.blob); } catch { throw new Error('Сурат сабт нашуд. Аз нав кӯшиш кунед.'); }
+    v.blob = null;
+  } else if (v.blob) {
     const r = await fetch('/api/photo', { method: 'POST', headers: { 'Content-Type': v.blob.type }, body: v.blob }).catch(() => null);
     if (!r?.ok) throw new Error('Сурат сабт нашуд. Аз нав кӯшиш кунед.');
     v.blob = null;
