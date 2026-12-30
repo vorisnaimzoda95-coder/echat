@@ -264,7 +264,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
   .door-panel { align-self: start; margin: 0 auto; padding: 24px 24px 32px; }
   .door .logo { width: 150px; }
   .lead { margin: 12px 0 22px; font-size: 1.0625rem; }
-  .app { grid-template-columns: 1fr; }
+  .app { grid-template-columns: minmax(0, 1fr); }
   .app .talk, .app.open .side, html[data-net] .app:not(.open) .blank { display: none; }
   .app.open .talk { display: flex; }
   .back { display: grid; }
